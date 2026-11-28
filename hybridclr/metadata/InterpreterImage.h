@@ -751,6 +751,9 @@ namespace metadata
 		CustomAttributeDataWriter _tempPropertyBlob;
 #endif
 		std::vector<CustomAttribute> _customAttribues;
+#if HYBRIDCLR_UNITY_2021_OR_NEW
+		std::vector<const MethodInfo*> _genericCustomAttributeConstructors;
+#endif
 
 		std::vector<PropertyDetail> _propeties;
 		std::vector<EventDetail> _events;

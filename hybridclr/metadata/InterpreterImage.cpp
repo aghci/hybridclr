@@ -796,7 +796,23 @@ namespace metadata
 			MethodRefInfo mri = {};
 			ReadMethodRefInfoFromToken(nullptr, nullptr, DecodeTokenTableType(ca.ctorMethodToken), DecodeTokenRowIndex(ca.ctorMethodToken), mri);
 			const MethodInfo* ctorMethod = GetMethodInfoFromMethodDef(mri.containerType, mri.methodDef);
-			MethodIndex ctorIndex = il2cpp::vm::GlobalMetadata::GetMethodIndexFromDefinition(mri.methodDef);
+			MethodIndex ctorIndex;
+			if (ctorMethod->is_inflated)
+			{
+				// A method definition cannot identify a closed generic declaring type.
+				// Reserve indices after the method definitions for inflated attribute constructors.
+				const size_t rawIndex = _methodDefines.size() + _genericCustomAttributeConstructors.size();
+				if (rawIndex >= kMetadataIndexMaskArr[DecodeMetadataKind(EncodeWithIndex(0))])
+				{
+					RaiseExecutionEngineException("Too many generic custom attribute constructors in an interpreter image");
+				}
+				ctorIndex = static_cast<MethodIndex>(EncodeWithIndex(static_cast<uint32_t>(rawIndex)));
+				_genericCustomAttributeConstructors.push_back(ctorMethod);
+			}
+			else
+			{
+				ctorIndex = il2cpp::vm::GlobalMetadata::GetMethodIndexFromDefinition(mri.methodDef);
+			}
 			_il2cppFormatCustomDataBlob.WriteMethodIndex(methodIndexDataOffset, ctorIndex);
 			methodIndexDataOffset += sizeof(int32_t);
 			if (ca.value != 0)
@@ -2244,7 +2260,17 @@ namespace metadata
 	// index => MethodDefinition -> DeclaringClass -> index - klass->methodStart -> MethodInfo*
 	const MethodInfo* InterpreterImage::GetMethodInfoFromMethodDefinitionRawIndex(uint32_t index)
 	{
-		IL2CPP_ASSERT((size_t)index <= _methodDefines.size());
+#if HYBRIDCLR_UNITY_2021_OR_NEW
+		if (index >= _methodDefines.size())
+		{
+			il2cpp::os::FastAutoLock lock(&il2cpp::vm::g_MetadataLock);
+			const size_t ctorIndex = index - _methodDefines.size();
+			IL2CPP_ASSERT(ctorIndex < _genericCustomAttributeConstructors.size());
+			return _genericCustomAttributeConstructors[ctorIndex];
+		}
+#else
+		IL2CPP_ASSERT(index < _methodDefines.size());
+#endif
 		const Il2CppMethodDefinition* methodDefinition = GetMethodDefinitionFromRawIndex(index);
 		const Il2CppTypeDefinition* typeDefinition = (const Il2CppTypeDefinition*)il2cpp::vm::GlobalMetadata::GetTypeHandleFromIndex(methodDefinition->declaringType);
 		int32_t indexInClass = index - DecodeMetadataIndex(typeDefinition->methodStart);
